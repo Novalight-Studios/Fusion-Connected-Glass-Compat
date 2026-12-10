@@ -1,6 +1,6 @@
 {
   "type": "fusion:connecting",
-  "parent": "quark:block/templates/template_glass_pane_post",
+  "parent": "fcg-compat:block/templates/template_glass_pane_post",
   "render_type": "minecraft:translucent",
   "connections": {
     "type": "fusion:or",

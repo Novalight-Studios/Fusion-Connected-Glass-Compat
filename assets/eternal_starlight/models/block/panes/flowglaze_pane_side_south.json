@@ -1,6 +1,6 @@
 {
   "type": "fusion:connecting",
-  "parent": "eternal_starlight:block/templates/template_glass_pane_side_alt",
+  "parent": "fcg-compat:block/templates/template_glass_pane_side_alt",
   "render_type": "minecraft:translucent",
   "connections": {
     "type": "fusion:or",

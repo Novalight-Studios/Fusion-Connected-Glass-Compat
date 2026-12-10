@@ -1,6 +1,6 @@
 {
   "type": "fusion:connecting",
-  "parent": "quark:block/templates/template_glass_pane_side",
+  "parent": "fcg-compat:block/templates/template_glass_pane_side",
   "render_type": "minecraft:cutout",
   "connections": {
     "type": "fusion:or",

@@ -1,36 +1,41 @@
 #!/usr/bin/env python3
 """
-Génère les fichiers Fusion (connected glass) d'un resource pack à partir des textures.
+Generates the Fusion (connected glass) files of a resource pack from its textures.
 
-Pour chaque image trouvée dans assets/<namespace>/textures/block/** :
-  - crée  <image>.png.mcmeta           (fusion connecting / pieced)
-  - crée  models/block/<image>.json    (cube_all + fusion:connecting)
-  - si <image>_edge.png existe, crée aussi la pane :
-        models/block/templates/template_glass_pane_*.json  (si absents)
-        models/block/panes/<image>_pane_*.json             (7 modèles)
+For every image found in assets/<namespace>/textures/block/**:
+  - creates  <image>.png.mcmeta           (fusion connecting / pieced)
+  - creates  models/block/<image>.json    (cube_all + fusion:connecting)
+  - if <image>_edge.png exists, also creates the pane:
+        models/block/templates/template_glass_pane_*.json  (if missing)
+        models/block/panes/<image>_pane_*.json             (7 models)
         blockstates/<image>_pane.json
-        fusion/model_modifiers/blocks/pane_culling_fix.json (cible ajoutée)
+        fusion/model_modifiers/blocks/pane_culling_fix.json (target added)
 
-Pour chaque image, le script demande le render_type : translucent ou cutout.
+For every image, the script asks for the render_type: translucent or cutout.
 
-Usage :
-    python generate_glass_models.py                  # dossier courant (celui qui contient assets/)
-    python generate_glass_models.py --root chemin/du/pack
-    python generate_glass_models.py --dry-run        # n'écrit rien
-    python generate_glass_models.py --force          # régénère même si le modèle existe
-    python generate_glass_models.py -n undergarden   # un seul namespace
-    python generate_glass_models.py --new            # crée dossiers + images transparentes
-    python generate_glass_models.py --build-pieced   # complète les tuiles 3 à 5 des textures
+Usage:
+    python generate_glass_models.py                  # current folder (the one containing assets/)
+    python generate_glass_models.py --root path/to/pack
+    python generate_glass_models.py --dry-run        # writes nothing
+    python generate_glass_models.py --force          # regenerate even if the model exists
+    python generate_glass_models.py -n undergarden   # a single namespace
+    python generate_glass_models.py --new            # create folders + transparent images
+    python generate_glass_models.py --build-pieced   # fill in tiles 3 to 5 of the textures
+    python generate_glass_models.py --local-templates   # pane templates inside each mod
 
---build-pieced : à partir des 2 premières tuiles 16x16 de chaque texture
-    tuile 1 = toutes les bordures      tuile 2 = aucune bordure
-  il génère :
-    tuile 3 = bordures gauche + droite uniquement
-    tuile 4 = bordures haut + bas uniquement
-    tuile 5 = aucune bordure, sauf les 4 coins (1 px)
-  L'épaisseur de la bordure est détectée automatiquement (--border N pour la forcer).
-  Les textures animées (frames de 16 px de haut empilées) sont gérées frame par frame.
-  Nécessite Pillow (pip install pillow).
+Pane templates: by default they are created ONCE in
+  assets/fcg-compat/models/block/templates/ and shared by every mod
+  (--templates-namespace to rename it, --local-templates for one set per mod).
+
+--build-pieced: starting from the first 2 tiles (16x16) of each texture
+    tile 1 = all borders               tile 2 = no border
+  it generates:
+    tile 3 = left + right borders only
+    tile 4 = top + bottom borders only
+    tile 5 = no border, except the 4 corner pixels (1 px each)
+  The border thickness is detected automatically (--border N to force it).
+  Animated textures (16 px-high frames stacked vertically) are handled frame by frame.
+  Requires Pillow (pip install pillow).
 """
 
 import argparse
@@ -42,7 +47,7 @@ import zlib
 from pathlib import Path
 
 # --------------------------------------------------------------------------- #
-# Templates de pane (identiques pour tous les blocs)
+# Pane templates (identical for every block)
 # --------------------------------------------------------------------------- #
 
 TEMPLATES = {
@@ -137,7 +142,7 @@ TEMPLATES = {
 """,
 }
 
-# nom du modèle de pane -> (template utilisé, direction pour les "side")
+# pane model name -> (template used, direction for the "side" models)
 PANE_MODELS = {
     "post": ("template_glass_pane_post", None),
     "noside": ("template_glass_pane_noside", None),
@@ -148,17 +153,19 @@ PANE_MODELS = {
     "side_west": ("template_glass_pane_side_alt", "west"),
 }
 
+DEFAULT_TEMPLATES_NS = "fcg-compat"
+
 DIAGONALS = [
     "bottom_left", "bottom_right", "left", "right", "top_left", "top_right",
 ]
 
 # --------------------------------------------------------------------------- #
-# Utilitaires
+# Utilities
 # --------------------------------------------------------------------------- #
 
 
 def dump_json(data, indent=2):
-    """json.dumps, mais en gardant les petites listes ([\"true\"], [7, 0, 7]) sur une ligne."""
+    """json.dumps, but keeping short lists ([\"true\"], [7, 0, 7]) on a single line."""
     text = json.dumps(data, indent=indent, ensure_ascii=False)
 
     def collapse(m):
@@ -192,7 +199,7 @@ class Writer:
 
 
 def png_size(path: Path):
-    """Lit largeur/hauteur dans l'en-tête PNG (sans dépendance)."""
+    """Reads width/height from the PNG header (no dependency)."""
     try:
         with open(path, "rb") as f:
             head = f.read(24)
@@ -212,6 +219,26 @@ def check_pieced(png: Path):
     if w % 5 != 0 or tile == 0 or h % tile != 0:
         print(f"      ⚠ {png.name} fait {w}x{h} : ça ne ressemble pas à un layout "
               f"« pieced » (5 tuiles de large). Pense à vérifier la texture.")
+
+
+def check_edge(png: Path):
+    """Warns if the visible strip of the _edge texture (columns 7-8, used on the top and
+    on the edge of the pane) contains transparent or semi-transparent pixels."""
+    try:
+        from PIL import Image
+    except ImportError:
+        return
+    img = Image.open(png).convert("RGBA")
+    if img.size != (16, 16):
+        print(f"      ⚠ {png.name} fait {img.size[0]}x{img.size[1]} (16x16 attendu)")
+        return
+    alphas = [img.getpixel((x, y))[3] for x in (7, 8) for y in range(16)]
+    partial = sum(1 for a in alphas if 0 < a < 255)
+    empty = sum(1 for a in alphas if a == 0)
+    if partial or empty:
+        print(f"      ⚠ {png.name} : {empty} pixel(s) transparent(s) et {partial} semi-transparent(s) "
+              f"dans la bande centrale (colonnes 7-8) → le dessus de la pane risque d'apparaître "
+              f"transparent en jeu. Une texture « pane_top » d'origine est normalement opaque.")
 
 
 def normalize_render_type(value):
@@ -241,7 +268,7 @@ def ask_render_type(label, has_pane):
 
 
 # --------------------------------------------------------------------------- #
-# Génération
+# Generation
 # --------------------------------------------------------------------------- #
 
 
@@ -254,7 +281,7 @@ def write_mcmeta(w: Writer, png: Path):
         except (json.JSONDecodeError, OSError):
             existing = {}
     data = {"fusion": {"type": "connecting", "layout": "pieced"}}
-    # on conserve le reste (ex. "animation") tel quel
+    # keep everything else (e.g. "animation") untouched
     data.update({k: v for k, v in existing.items() if k != "fusion"})
     if existing == data:
         return
@@ -306,21 +333,22 @@ def same_block_connections():
 
 
 def write_pane(w: Writer, ns_dir: Path, ns: str, name: str,
-               tex_id: str, edge_id: str, render_type: str):
+               tex_id: str, edge_id: str, render_type: str, tpl_ns: str):
     models = ns_dir / "models" / "block"
     pane_id = f"{ns}:{name}_pane"
 
-    # 1) templates (communs, créés une seule fois par namespace)
+    # 1) templates: one shared set (tpl_ns), or one set per mod when tpl_ns == ns
+    tpl_dir = ns_dir.parent / tpl_ns / "models" / "block" / "templates"
     for tpl_name, content in TEMPLATES.items():
-        tpl_path = models / "templates" / f"{tpl_name}.json"
+        tpl_path = tpl_dir / f"{tpl_name}.json"
         if not tpl_path.exists():
             w.write(tpl_path, content)
 
-    # 2) les 7 modèles de pane
+    # 2) the 7 pane models
     for suffix, (tpl_name, direction) in PANE_MODELS.items():
         data = {
             "type": "fusion:connecting",
-            "parent": f"{ns}:block/templates/{tpl_name}",
+            "parent": f"{tpl_ns}:block/templates/{tpl_name}",
             "render_type": render_type,
             "connections": (side_connections(pane_id, direction)
                             if direction else same_block_connections()),
@@ -329,7 +357,7 @@ def write_pane(w: Writer, ns_dir: Path, ns: str, name: str,
         }
         w.write(models / "panes" / f"{name}_pane_{suffix}.json", dump_json(data))
 
-    # 3) blockstate multipart
+    # 3) multipart blockstate
     def m(suffix, y=None):
         apply = {"model": f"{ns}:block/panes/{name}_pane_{suffix}"}
         if y:
@@ -349,7 +377,7 @@ def write_pane(w: Writer, ns_dir: Path, ns: str, name: str,
     ]}
     w.write(ns_dir / "blockstates" / f"{name}_pane.json", dump_json(blockstate))
 
-    # 4) pane_culling_fix (une liste de cibles par namespace)
+    # 4) pane_culling_fix (one list of targets per namespace)
     fix_path = ns_dir / "fusion" / "model_modifiers" / "blocks" / "pane_culling_fix.json"
     fix = {"pane_culling_fix": True, "targets": []}
     if fix_path.exists():
@@ -363,12 +391,12 @@ def write_pane(w: Writer, ns_dir: Path, ns: str, name: str,
 
 
 # --------------------------------------------------------------------------- #
-# Mode --new : dossiers + images transparentes
+# --new mode: folders + transparent images
 # --------------------------------------------------------------------------- #
 
 
 def transparent_png(width: int, height: int) -> bytes:
-    """PNG RGBA entièrement transparent (sans dépendance)."""
+    """Fully transparent RGBA PNG (no dependency)."""
     raw = (b"\x00" + b"\x00" * (width * 4)) * height
 
     def chunk(kind: bytes, data: bytes) -> bytes:
@@ -403,8 +431,8 @@ def ask_yes_no(prompt, default=True):
 
 
 def init_assets(w: Writer, root: Path):
-    """Demande le mod + les assets, crée les dossiers et les images transparentes.
-    Retourne le nom du mod (ou None)."""
+    """Asks for the mod + the assets, then creates the folders and the transparent images.
+    Returns the mod name (or None)."""
     print("=== Création des dossiers et des images transparentes ===")
     mod = ask_text("Nom du mod (nom du dossier dans assets/) : ")
     if not mod:
@@ -423,7 +451,7 @@ def init_assets(w: Writer, root: Path):
         if png.exists():
             print(f"      déjà présent : {png.relative_to(root).as_posix()}")
         else:
-            w.write_bytes(png, transparent_png(80, 16))          # layout pieced : 5 tuiles
+            w.write_bytes(png, transparent_png(80, 16))          # pieced layout: 5 tiles
             created += 1
         if has_pane:
             edge = tex_dir / f"{asset}_edge.png"
@@ -440,7 +468,7 @@ def init_assets(w: Writer, root: Path):
 
 
 # --------------------------------------------------------------------------- #
-# Mode --build-pieced : génère les tuiles 3 à 5 à partir des tuiles 1 et 2
+# --build-pieced mode: generates tiles 3 to 5 from tiles 1 and 2
 # --------------------------------------------------------------------------- #
 
 TILE = 16
@@ -448,8 +476,8 @@ TILES_TOTAL = 5
 
 
 def detect_border(t1, t2):
-    """Épaisseur de la bordure : nombre de lignes/colonnes depuis le bord où la tuile 1
-    diffère (au moins 75 % des pixels) de la tuile 2. Retourne None si rien de net."""
+    """Border thickness: number of rows/columns, counted from the edge, where tile 1
+    differs from tile 2 (at least 75% of the pixels). Returns None if nothing clear."""
     def differs(coords):
         coords = list(coords)
         n = sum(1 for c in coords if t1.getpixel(c) != t2.getpixel(c))
@@ -466,7 +494,7 @@ def detect_border(t1, t2):
 
 
 def mix(t1, t2, in_mask):
-    """Copie de t2, sauf les pixels où in_mask(x, y) est vrai : ceux-là viennent de t1."""
+    """Copy of t2, except the pixels where in_mask(x, y) is true: those come from t1."""
     out = t2.copy()
     for y in range(TILE):
         for x in range(TILE):
@@ -504,7 +532,7 @@ def build_pieced(w: Writer, root: Path, args):
                        for y in range(height) for x in range(2 * TILE)):
                 print(f"  • {name} : tuiles 1 et 2 encore vides → ignoré")
                 continue
-            # déjà construite ? (tuiles 3 à 5 non vides)
+            # already built? (tiles 3 to 5 not empty)
             already = width >= TILES_TOTAL * TILE and any(
                 img.getpixel((x, y))[3] > 0
                 for y in range(height) for x in range(2 * TILE, TILES_TOTAL * TILE))
@@ -527,9 +555,9 @@ def build_pieced(w: Writer, root: Path, args):
                 tiles = [
                     t1,
                     t2,
-                    mix(t1, t2, lambda x, y: x < t or x >= TILE - t),              # gauche + droite
-                    mix(t1, t2, lambda x, y: y < t or y >= TILE - t),              # haut + bas
-                    mix(t1, t2, lambda x, y: x in (0, TILE - 1) and y in (0, TILE - 1)),  # 4 coins
+                    mix(t1, t2, lambda x, y: x < t or x >= TILE - t),              # left + right
+                    mix(t1, t2, lambda x, y: y < t or y >= TILE - t),              # top + bottom
+                    mix(t1, t2, lambda x, y: x in (0, TILE - 1) and y in (0, TILE - 1)),  # 4 corners
                 ]
                 for k, tile in enumerate(tiles):
                     out.paste(tile, (k * TILE, y0))
@@ -558,6 +586,11 @@ def main():
     ap.add_argument("--force", action="store_true",
                     help="régénère même si le modèle / la pane existe déjà")
     ap.add_argument("--dry-run", action="store_true", help="n'écrit aucun fichier")
+    ap.add_argument("--templates-namespace", default=DEFAULT_TEMPLATES_NS, metavar="NS",
+                    help=f"namespace qui contient les templates de pane partagés "
+                         f"(défaut : {DEFAULT_TEMPLATES_NS})")
+    ap.add_argument("--local-templates", action="store_true",
+                    help="un jeu de templates par mod au lieu d'un jeu partagé")
     ap.add_argument("--build-pieced", action="store_true",
                     help="génère les tuiles 3 à 5 de chaque texture à partir des 2 premières")
     ap.add_argument("--border", type=int, metavar="N",
@@ -609,7 +642,7 @@ def main():
                     print(f"  ⚠ {rel.as_posix()} : pas d'image « {stem[:-5]}.png » associée")
                 continue
 
-            rel_noext = rel.with_suffix("").as_posix()          # ex. construction/foo ou foo
+            rel_noext = rel.with_suffix("").as_posix()          # e.g. construction/foo or foo
             tex_id = f"{ns}:block/{rel_noext}"
             edge_png = png.with_name(stem + "_edge.png")
             has_edge = edge_png.exists()
@@ -625,7 +658,7 @@ def main():
                 stats["ignorées"] += 1
                 continue
 
-            # render_type : on réutilise celui du modèle existant s'il y en a un
+            # render_type: reuse the one from the existing model if there is one
             render_type = None
             if not need_cube:
                 try:
@@ -645,11 +678,14 @@ def main():
 
             print(f"  • {rel.as_posix()}  →  {render_type.split(':')[1]}")
             check_pieced(png)
+            if has_edge:
+                check_edge(edge_png)
             write_mcmeta(w, png)
             if need_cube:
                 write_cube_model(w, model_path, ns, tex_id, render_type)
             if need_pane:
-                write_pane(w, ns_dir, ns, stem, tex_id, edge_id, render_type)
+                tpl_ns = ns if args.local_templates else args.templates_namespace
+                write_pane(w, ns_dir, ns, stem, tex_id, edge_id, render_type, tpl_ns)
                 stats["panes"] += 1
             stats["traitées"] += 1
 

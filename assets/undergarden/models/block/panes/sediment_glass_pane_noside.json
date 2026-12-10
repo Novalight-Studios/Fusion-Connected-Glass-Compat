@@ -1,6 +1,6 @@
 {
   "type": "fusion:connecting",
-  "parent": "undergarden:block/templates/template_glass_pane_noside",
+  "parent": "fcg-compat:block/templates/template_glass_pane_noside",
   "render_type": "minecraft:translucent",
   "connections": {
     "type": "fusion:or",

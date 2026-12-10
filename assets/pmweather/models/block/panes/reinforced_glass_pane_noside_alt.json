@@ -1,6 +1,6 @@
 {
   "type": "fusion:connecting",
-  "parent": "pmweather:block/templates/template_glass_pane_noside_alt",
+  "parent": "fcg-compat:block/templates/template_glass_pane_noside_alt",
   "connections": {
     "type": "fusion:or",
     "predicates": [

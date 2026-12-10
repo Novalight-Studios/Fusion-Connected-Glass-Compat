@@ -1,6 +1,6 @@
 {
   "type": "fusion:connecting",
-  "parent": "aether:block/templates/template_glass_pane_noside",
+  "parent": "fcg-compat:block/templates/template_glass_pane_noside",
   "connections": {
     "type": "fusion:or",
     "predicates": [
