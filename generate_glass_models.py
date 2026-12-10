@@ -20,6 +20,17 @@ Usage :
     python generate_glass_models.py --force          # régénère même si le modèle existe
     python generate_glass_models.py -n undergarden   # un seul namespace
     python generate_glass_models.py --new            # crée dossiers + images transparentes
+    python generate_glass_models.py --build-pieced   # complète les tuiles 3 à 5 des textures
+
+--build-pieced : à partir des 2 premières tuiles 16x16 de chaque texture
+    tuile 1 = toutes les bordures      tuile 2 = aucune bordure
+  il génère :
+    tuile 3 = bordures gauche + droite uniquement
+    tuile 4 = bordures haut + bas uniquement
+    tuile 5 = aucune bordure, sauf les 4 coins (1 px)
+  L'épaisseur de la bordure est détectée automatiquement (--border N pour la forcer).
+  Les textures animées (frames de 16 px de haut empilées) sont gérées frame par frame.
+  Nécessite Pillow (pip install pillow).
 """
 
 import argparse
@@ -429,6 +440,109 @@ def init_assets(w: Writer, root: Path):
 
 
 # --------------------------------------------------------------------------- #
+# Mode --build-pieced : génère les tuiles 3 à 5 à partir des tuiles 1 et 2
+# --------------------------------------------------------------------------- #
+
+TILE = 16
+TILES_TOTAL = 5
+
+
+def detect_border(t1, t2):
+    """Épaisseur de la bordure : nombre de lignes/colonnes depuis le bord où la tuile 1
+    diffère (au moins 75 % des pixels) de la tuile 2. Retourne None si rien de net."""
+    def differs(coords):
+        coords = list(coords)
+        n = sum(1 for c in coords if t1.getpixel(c) != t2.getpixel(c))
+        return n >= 0.75 * len(coords)
+
+    top = 0
+    while top < TILE // 2 and differs((x, top) for x in range(TILE)):
+        top += 1
+    left = 0
+    while left < TILE // 2 and differs((left, y) for y in range(TILE)):
+        left += 1
+    found = [v for v in (top, left) if v > 0]
+    return min(found) if found else None
+
+
+def mix(t1, t2, in_mask):
+    """Copie de t2, sauf les pixels où in_mask(x, y) est vrai : ceux-là viennent de t1."""
+    out = t2.copy()
+    for y in range(TILE):
+        for x in range(TILE):
+            if in_mask(x, y):
+                out.putpixel((x, y), t1.getpixel((x, y)))
+    return out
+
+
+def build_pieced(w: Writer, root: Path, args):
+    try:
+        from PIL import Image
+    except ImportError:
+        sys.exit("Pillow est nécessaire pour --build-pieced : pip install pillow")
+
+    done = 0
+    for tex_dir in sorted((root / "assets").glob("*/textures/block")):
+        ns = tex_dir.parent.parent.name
+        if args.namespace and ns not in args.namespace:
+            continue
+        for png in sorted(tex_dir.rglob("*.png")):
+            rel = png.relative_to(tex_dir)
+            if any(part in args.ignore_dir for part in rel.parts[:-1]) or png.stem.endswith("_edge"):
+                continue
+
+            img = Image.open(png).convert("RGBA")
+            width, height = img.size
+            name = f"{ns}:{rel.as_posix()}"
+            if width < 2 * TILE or height % TILE != 0:
+                print(f"  ⚠ {name} ({width}x{height}) : il faut au moins 2 tuiles de 16x16 "
+                      f"et une hauteur multiple de 16 → ignoré")
+                continue
+
+            strips = height // TILE
+            if not any(img.getpixel((x, y))[3] > 0
+                       for y in range(height) for x in range(2 * TILE)):
+                print(f"  • {name} : tuiles 1 et 2 encore vides → ignoré")
+                continue
+            # déjà construite ? (tuiles 3 à 5 non vides)
+            already = width >= TILES_TOTAL * TILE and any(
+                img.getpixel((x, y))[3] > 0
+                for y in range(height) for x in range(2 * TILE, TILES_TOTAL * TILE))
+            if already and not args.force:
+                print(f"  • {name} : tuiles 3 à 5 déjà présentes (utilise --force pour refaire)")
+                continue
+
+            out = Image.new("RGBA", (TILES_TOTAL * TILE, height), (0, 0, 0, 0))
+            thickness_used = set()
+            for i in range(strips):
+                y0 = i * TILE
+                t1 = img.crop((0, y0, TILE, y0 + TILE))
+                t2 = img.crop((TILE, y0, 2 * TILE, y0 + TILE))
+                t = args.border or detect_border(t1, t2)
+                if t is None:
+                    t = 1
+                    print(f"  ⚠ {name} : épaisseur de bordure non détectée (frame {i + 1}) → 1 px")
+                thickness_used.add(t)
+
+                tiles = [
+                    t1,
+                    t2,
+                    mix(t1, t2, lambda x, y: x < t or x >= TILE - t),              # gauche + droite
+                    mix(t1, t2, lambda x, y: y < t or y >= TILE - t),              # haut + bas
+                    mix(t1, t2, lambda x, y: x in (0, TILE - 1) and y in (0, TILE - 1)),  # 4 coins
+                ]
+                for k, tile in enumerate(tiles):
+                    out.paste(tile, (k * TILE, y0))
+
+            label = "+".join(map(str, sorted(thickness_used)))
+            print(f"  • {name} : {strips} frame(s), bordure {label} px → {TILES_TOTAL * TILE}x{height}")
+            if not w.dry_run:
+                out.save(png)
+            done += 1
+    print(f"\n{done} texture(s) complétée(s).")
+
+
+# --------------------------------------------------------------------------- #
 # Main
 # --------------------------------------------------------------------------- #
 
@@ -444,6 +558,10 @@ def main():
     ap.add_argument("--force", action="store_true",
                     help="régénère même si le modèle / la pane existe déjà")
     ap.add_argument("--dry-run", action="store_true", help="n'écrit aucun fichier")
+    ap.add_argument("--build-pieced", action="store_true",
+                    help="génère les tuiles 3 à 5 de chaque texture à partir des 2 premières")
+    ap.add_argument("--border", type=int, metavar="N",
+                    help="épaisseur de bordure en px pour --build-pieced (défaut : détection auto)")
     ap.add_argument("--new", action="store_true",
                     help="crée d'abord les dossiers d'un mod et des images transparentes "
                          "(demande le nom du mod puis ceux des assets)")
@@ -465,6 +583,10 @@ def main():
                  f"ou utilise --root.")
 
     w = Writer(root, args.dry_run)
+    if args.build_pieced:
+        print("=== Construction des tuiles 3 à 5 ===")
+        build_pieced(w, root, args)
+        return
     stats = {"traitées": 0, "ignorées": 0, "panes": 0}
 
     for tex_dir in sorted(assets.glob("*/textures/block")):

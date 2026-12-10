@@ -1,0 +1,4 @@
+{
+  "pane_culling_fix": true,
+  "targets": ["quark:dirty_glass_pane", "quark:framed_glass_pane"]
+}
