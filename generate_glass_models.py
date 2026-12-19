@@ -186,18 +186,18 @@ class Writer:
         self.root = root
         self.dry_run = dry_run
 
-    def write(self, path: Path, content: str, label: str = "créé"):
+    def write(self, path: Path, content: str, label: str = "created"):
         rel = path.relative_to(self.root).as_posix()
-        print(f"      {'(dry-run) ' if self.dry_run else ''}{label} : {rel}")
+        print(f"      {'(dry-run) ' if self.dry_run else ''}{label}: {rel}")
         if self.dry_run:
             return
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8", newline="\n")
 
 
-    def write_bytes(self, path: Path, content: bytes, label: str = "créé"):
+    def write_bytes(self, path: Path, content: bytes, label: str = "created"):
         rel = path.relative_to(self.root).as_posix()
-        print(f"      {'(dry-run) ' if self.dry_run else ''}{label} : {rel}")
+        print(f"      {'(dry-run) ' if self.dry_run else ''}{label}: {rel}")
         if self.dry_run:
             return
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -223,8 +223,8 @@ def check_pieced(png: Path):
     w, h = size
     tile = w // 5
     if w % 5 != 0 or tile == 0 or h % tile != 0:
-        print(f"      ⚠ {png.name} fait {w}x{h} : ça ne ressemble pas à un layout "
-              f"« pieced » (5 tuiles de large). Pense à vérifier la texture.")
+        print(f"      ⚠ {png.name} is {w}x{h}: it does not look like a \"pieced\" layout "
+              f"(5 tiles wide). You may want to check the texture.")
 
 
 def check_edge(png: Path):
@@ -236,7 +236,7 @@ def check_edge(png: Path):
         return
     img = Image.open(png).convert("RGBA")
     if img.size != (16, 16):
-        print(f"      ⚠ {png.name} fait {img.size[0]}x{img.size[1]} (16x16 attendu)")
+        print(f"      ⚠ {png.name} is {img.size[0]}x{img.size[1]} (16x16 expected)")
         return
     alphas = [img.getpixel((x, y))[3] for x in (7, 8) for y in range(16)]
     if not any(alphas):
@@ -244,9 +244,9 @@ def check_edge(png: Path):
     partial = sum(1 for a in alphas if 0 < a < 255)
     empty = sum(1 for a in alphas if a == 0)
     if partial or empty:
-        print(f"      ⚠ {png.name} : {empty} pixel(s) transparent(s) et {partial} semi-transparent(s) "
-              f"dans la bande centrale (colonnes 7-8) → le dessus de la pane risque d'apparaître "
-              f"transparent en jeu. Une texture « pane_top » d'origine est normalement opaque.")
+        print(f"      ⚠ {png.name}: {empty} transparent and {partial} semi-transparent pixel(s) "
+              f"in the central strip (columns 7-8) → the top of the pane will probably look "
+              f"transparent in game. An original \"pane_top\" texture is normally opaque.")
 
 
 def normalize_render_type(value):
@@ -265,7 +265,7 @@ def ask_render_type(label, has_pane):
         try:
             raw = input(f"  ▶ {label}{suffix}\n    render_type ? "
                         f"[t]ranslucent / [c]utout / [s]kip / [q]uit "
-                        f"(T / C en majuscule = pour toutes les images restantes) : ").strip()
+                        f"(uppercase T / C = apply to all remaining images): ").strip()
         except EOFError:
             return "quit", False
         ans = raw.lower()
@@ -278,7 +278,7 @@ def ask_render_type(label, has_pane):
             return None, False
         if ans in ("q", "quit"):
             return "quit", False
-        print("    Réponse non reconnue (t / c / s / q).")
+        print("    Unrecognized answer (t / c / s / q).")
 
 
 # --------------------------------------------------------------------------- #
@@ -299,7 +299,7 @@ def write_mcmeta(w: Writer, png: Path):
     data.update({k: v for k, v in existing.items() if k != "fusion"})
     if existing == data:
         return
-    w.write(path, dump_json(data, indent=2), "mis à jour" if existing else "créé")
+    w.write(path, dump_json(data, indent=2), "updated" if existing else "created")
 
 
 def write_cube_model(w: Writer, path: Path, ns: str, tex_id: str, render_type: str):
@@ -401,7 +401,7 @@ def write_pane(w: Writer, ns_dir: Path, ns: str, name: str,
             pass
     if pane_id not in fix["targets"]:
         fix["targets"].append(pane_id)
-        w.write(fix_path, dump_json(fix), "mis à jour" if fix_path.exists() else "créé")
+        w.write(fix_path, dump_json(fix), "updated" if fix_path.exists() else "created")
 
 
 # --------------------------------------------------------------------------- #
@@ -433,12 +433,12 @@ def ask_text(prompt, pattern=r"[a-z0-9_.\-]+", allow_empty=False):
             return None
         if re.fullmatch(pattern, value):
             return value
-        print("    Nom invalide (minuscules, chiffres, _ . - uniquement).")
+        print("    Invalid name (lowercase letters, digits, _ . - only).")
 
 
 def ask_yes_no(prompt, default=True):
     try:
-        ans = input(f"{prompt} [{'O/n' if default else 'o/N'}] ").strip().lower()
+        ans = input(f"{prompt} [{'Y/n' if default else 'y/N'}] ").strip().lower()
     except EOFError:
         return False
     return default if not ans else ans in ("o", "oui", "y", "yes")
@@ -447,8 +447,8 @@ def ask_yes_no(prompt, default=True):
 def init_assets(w: Writer, root: Path):
     """Asks for the mod + the assets, then creates the folders and the transparent images.
     Returns the mod name (or None)."""
-    print("=== Création des dossiers et des images transparentes ===")
-    mod = ask_text("Nom du mod (nom du dossier dans assets/) : ")
+    print("=== Creating folders and transparent images ===")
+    mod = ask_text("Mod name (folder name inside assets/): ")
     if not mod:
         return None
     tex_dir = root / "assets" / mod / "textures" / "block"
@@ -460,26 +460,26 @@ def init_assets(w: Writer, root: Path):
         nonlocal created
         png = tex_dir / f"{name}.png"
         if png.exists():
-            print(f"      déjà présent : {png.relative_to(root).as_posix()}")
+            print(f"      already exists: {png.relative_to(root).as_posix()}")
         else:
             w.write_bytes(png, transparent_png(80, 16))          # pieced layout: 5 tiles
             created += 1
         if has_pane:
             edge = tex_dir / f"{name}_edge.png"
             if edge.exists():
-                print(f"      déjà présent : {edge.relative_to(root).as_posix()}")
+                print(f"      already exists: {edge.relative_to(root).as_posix()}")
             else:
                 w.write_bytes(edge, transparent_png(16, 16))
                 created += 1
 
     while True:
-        asset = ask_text("\nNom de l'asset (fichier, sans .png ; vide pour terminer) : ",
+        asset = ask_text("\nAsset name (file name without .png; empty to finish): ",
                          allow_empty=True)
         if not asset:
             break
-        has_pane = ask_yes_no(f"  « {asset} » a-t-il une pane (image {asset}_edge.png) ?")
-        with_colors = ask_yes_no(f"  Générer les 16 couleurs ({MC_COLORS[11]}_{asset}, "
-                                 f"{MC_COLORS[0]}_{asset}, ...) à la place de « {asset} » ?",
+        has_pane = ask_yes_no(f"  Does \"{asset}\" have a pane (image {asset}_edge.png)?")
+        with_colors = ask_yes_no(f"  Generate the 16 colors ({MC_COLORS[11]}_{asset}, "
+                                 f"{MC_COLORS[0]}_{asset}, ...) instead of \"{asset}\"?",
                                  default=False)
 
         # with colors, only the colored variants are created (<color>_<asset>)
@@ -489,7 +489,7 @@ def init_assets(w: Writer, root: Path):
 
     if created == 0 and not tex_dir.exists():
         tex_dir.mkdir(parents=True, exist_ok=True) if not w.dry_run else None
-    print(f"\n{created} image(s) transparente(s) créée(s) dans assets/{mod}/textures/block/")
+    print(f"\n{created} transparent image(s) created in assets/{mod}/textures/block/")
     return mod
 
 
@@ -533,7 +533,7 @@ def build_pieced(w: Writer, root: Path, args):
     try:
         from PIL import Image
     except ImportError:
-        sys.exit("Pillow est nécessaire pour --build-pieced : pip install pillow")
+        sys.exit("Pillow is required for --build-pieced: pip install pillow")
 
     done = 0
     for tex_dir in sorted((root / "assets").glob("*/textures/block")):
@@ -549,21 +549,21 @@ def build_pieced(w: Writer, root: Path, args):
             width, height = img.size
             name = f"{ns}:{rel.as_posix()}"
             if width < 2 * TILE or height % TILE != 0:
-                print(f"  ⚠ {name} ({width}x{height}) : il faut au moins 2 tuiles de 16x16 "
-                      f"et une hauteur multiple de 16 → ignoré")
+                print(f"  ⚠ {name} ({width}x{height}): needs at least 2 tiles of 16x16 "
+                      f"and a height that is a multiple of 16 → skipped")
                 continue
 
             strips = height // TILE
             if not any(img.getpixel((x, y))[3] > 0
                        for y in range(height) for x in range(2 * TILE)):
-                print(f"  • {name} : tuiles 1 et 2 encore vides → ignoré")
+                print(f"  • {name}: tiles 1 and 2 are still empty → skipped")
                 continue
             # already built? (tiles 3 to 5 not empty)
             already = width >= TILES_TOTAL * TILE and any(
                 img.getpixel((x, y))[3] > 0
                 for y in range(height) for x in range(2 * TILE, TILES_TOTAL * TILE))
             if already and not args.force:
-                print(f"  • {name} : tuiles 3 à 5 déjà présentes (utilise --force pour refaire)")
+                print(f"  • {name}: tiles 3 to 5 already present (use --force to redo)")
                 continue
 
             out = Image.new("RGBA", (TILES_TOTAL * TILE, height), (0, 0, 0, 0))
@@ -575,7 +575,7 @@ def build_pieced(w: Writer, root: Path, args):
                 t = args.border or detect_border(t1, t2)
                 if t is None:
                     t = 1
-                    print(f"  ⚠ {name} : épaisseur de bordure non détectée (frame {i + 1}) → 1 px")
+                    print(f"  ⚠ {name}: border thickness not detected (frame {i + 1}) → 1 px")
                 thickness_used.add(t)
 
                 tiles = [
@@ -589,11 +589,11 @@ def build_pieced(w: Writer, root: Path, args):
                     out.paste(tile, (k * TILE, y0))
 
             label = "+".join(map(str, sorted(thickness_used)))
-            print(f"  • {name} : {strips} frame(s), bordure {label} px → {TILES_TOTAL * TILE}x{height}")
+            print(f"  • {name}: {strips} frame(s), border {label} px → {TILES_TOTAL * TILE}x{height}")
             if not w.dry_run:
                 out.save(png)
             done += 1
-    print(f"\n{done} texture(s) complétée(s).")
+    print(f"\n{done} texture(s) completed.")
 
 
 # --------------------------------------------------------------------------- #
@@ -604,26 +604,26 @@ def build_pieced(w: Writer, root: Path, args):
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--root", default=".", help="dossier contenant assets/ (défaut : dossier courant)")
+    ap.add_argument("--root", default=".", help="folder containing assets/ (default: current folder)")
     ap.add_argument("-n", "--namespace", action="append",
-                    help="ne traiter que ce namespace (répétable)")
+                    help="only process this namespace (repeatable)")
     ap.add_argument("--ignore-dir", action="append", default=["construction"],
-                    help="nom de sous-dossier à ignorer (défaut : construction ; répétable)")
+                    help="sub-folder name to ignore (default: construction; repeatable)")
     ap.add_argument("--force", action="store_true",
-                    help="régénère même si le modèle / la pane existe déjà")
-    ap.add_argument("--dry-run", action="store_true", help="n'écrit aucun fichier")
+                    help="regenerate even if the model / pane already exists")
+    ap.add_argument("--dry-run", action="store_true", help="write no file")
     ap.add_argument("--templates-namespace", default=DEFAULT_TEMPLATES_NS, metavar="NS",
-                    help=f"namespace qui contient les templates de pane partagés "
-                         f"(défaut : {DEFAULT_TEMPLATES_NS})")
+                    help=f"namespace holding the shared pane templates "
+                         f"(default: {DEFAULT_TEMPLATES_NS})")
     ap.add_argument("--local-templates", action="store_true",
-                    help="un jeu de templates par mod au lieu d'un jeu partagé")
+                    help="one set of templates per mod instead of one shared set")
     ap.add_argument("--build-pieced", action="store_true",
-                    help="génère les tuiles 3 à 5 de chaque texture à partir des 2 premières")
+                    help="generate tiles 3 to 5 of each texture from the first 2")
     ap.add_argument("--border", type=int, metavar="N",
-                    help="épaisseur de bordure en px pour --build-pieced (défaut : détection auto)")
+                    help="border thickness in px for --build-pieced (default: auto-detect)")
     ap.add_argument("--new", action="store_true",
-                    help="crée d'abord les dossiers d'un mod et des images transparentes "
-                         "(demande le nom du mod puis ceux des assets)")
+                    help="first create the folders of a mod and transparent images "
+                         "(asks for the mod name, then the asset names)")
     args = ap.parse_args()
 
     root = Path(args.root).resolve()
@@ -633,20 +633,20 @@ def main():
         mod = init_assets(Writer(root, args.dry_run), root)
         if not mod:
             return
-        if not ask_yes_no("\nGénérer maintenant les modèles de ce mod ?"):
+        if not ask_yes_no("\nGenerate the models of this mod now?"):
             return
         args.namespace = [mod]
 
     if not assets.is_dir():
-        sys.exit(f"Dossier introuvable : {assets}\nLance le script depuis la racine du pack "
-                 f"ou utilise --root.")
+        sys.exit(f"Folder not found: {assets}\nRun the script from the pack root "
+                 f"or use --root.")
 
     w = Writer(root, args.dry_run)
     if args.build_pieced:
-        print("=== Construction des tuiles 3 à 5 ===")
+        print("=== Building tiles 3 to 5 ===")
         build_pieced(w, root, args)
         return
-    stats = {"traitées": 0, "ignorées": 0, "panes": 0}
+    stats = {"processed": 0, "skipped": 0, "panes": 0}
     remembered = None   # render_type chosen with an uppercase T / C, applied to the next images
 
     for tex_dir in sorted(assets.glob("*/textures/block")):
@@ -666,7 +666,7 @@ def main():
             stem = png.stem
             if stem.endswith("_edge"):
                 if not png.with_name(stem[:-5] + ".png").exists():
-                    print(f"  ⚠ {rel.as_posix()} : pas d'image « {stem[:-5]}.png » associée")
+                    print(f"  ⚠ {rel.as_posix()}: no matching image \"{stem[:-5]}.png\"")
                 continue
 
             rel_noext = rel.with_suffix("").as_posix()          # e.g. construction/foo or foo
@@ -681,8 +681,8 @@ def main():
             need_cube = args.force or not model_path.exists()
             need_pane = has_edge and (args.force or not pane_state.exists())
             if not need_cube and not need_pane:
-                print(f"  • {rel.as_posix()} : déjà généré (utilise --force pour refaire)")
-                stats["ignorées"] += 1
+                print(f"  • {rel.as_posix()}: already generated (use --force to redo)")
+                stats["skipped"] += 1
                 continue
 
             # render_type: reuse the one from the existing model if there is one
@@ -701,11 +701,11 @@ def main():
                     if remember:
                         remembered = render_type
                 if render_type == "quit":
-                    print("\nArrêt demandé.")
+                    print("\nStopped by user.")
                     return _summary(stats)
                 if render_type is None:
-                    print("      ignoré.")
-                    stats["ignorées"] += 1
+                    print("      skipped.")
+                    stats["skipped"] += 1
                     continue
 
             print(f"  • {rel.as_posix()}  →  {render_type.split(':')[1]}")
@@ -719,18 +719,18 @@ def main():
                 tpl_ns = ns if args.local_templates else args.templates_namespace
                 write_pane(w, ns_dir, ns, stem, tex_id, edge_id, render_type, tpl_ns)
                 stats["panes"] += 1
-            stats["traitées"] += 1
+            stats["processed"] += 1
 
     _summary(stats)
 
 
 def _summary(stats):
-    print(f"\nTerminé : {stats['traitées']} image(s) traitée(s), "
-          f"{stats['panes']} pane(s), {stats['ignorées']} ignorée(s).")
+    print(f"\nDone: {stats['processed']} image(s) processed, "
+          f"{stats['panes']} pane(s), {stats['skipped']} skipped.")
 
 
 if __name__ == "__main__":
     try:
         main()
     except KeyboardInterrupt:
-        print("\nInterrompu.")
+        print("\nInterrupted.")
