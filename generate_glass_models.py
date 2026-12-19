@@ -155,6 +155,12 @@ PANE_MODELS = {
 
 DEFAULT_TEMPLATES_NS = "fcg-compat"
 
+# The 16 vanilla dye colors, used as a prefix by --new (e.g. blue_glass, light_gray_glass)
+MC_COLORS = [
+    "white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray",
+    "light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black",
+]
+
 DIAGONALS = [
     "bottom_left", "bottom_right", "left", "right", "top_left", "top_right",
 ]
@@ -233,6 +239,8 @@ def check_edge(png: Path):
         print(f"      ⚠ {png.name} fait {img.size[0]}x{img.size[1]} (16x16 attendu)")
         return
     alphas = [img.getpixel((x, y))[3] for x in (7, 8) for y in range(16)]
+    if not any(alphas):
+        return   # fully transparent = placeholder created by --new, not painted yet
     partial = sum(1 for a in alphas if 0 < a < 255)
     empty = sum(1 for a in alphas if a == 0)
     if partial or empty:
@@ -249,21 +257,27 @@ def normalize_render_type(value):
 
 
 def ask_render_type(label, has_pane):
+    """Returns (render_type, remember). An uppercase T / C sets remember=True, meaning
+    "use this answer for all the remaining images". render_type is None to skip,
+    or "quit" to stop the script."""
     suffix = "  [+ pane]" if has_pane else ""
     while True:
         try:
-            ans = input(f"  ▶ {label}{suffix}\n    render_type ? "
-                        f"[t]ranslucent / [c]utout / [s]kip / [q]uit : ").strip().lower()
+            raw = input(f"  ▶ {label}{suffix}\n    render_type ? "
+                        f"[t]ranslucent / [c]utout / [s]kip / [q]uit "
+                        f"(T / C en majuscule = pour toutes les images restantes) : ").strip()
         except EOFError:
-            return "quit"
+            return "quit", False
+        ans = raw.lower()
+        remember = raw in ("T", "C")
         if ans in ("t", "translucent"):
-            return "minecraft:translucent"
+            return "minecraft:translucent", remember
         if ans in ("c", "cutout"):
-            return "minecraft:cutout"
+            return "minecraft:cutout", remember
         if ans in ("s", "skip", ""):
-            return None
+            return None, False
         if ans in ("q", "quit"):
-            return "quit"
+            return "quit", False
         print("    Réponse non reconnue (t / c / s / q).")
 
 
@@ -440,26 +454,38 @@ def init_assets(w: Writer, root: Path):
     tex_dir = root / "assets" / mod / "textures" / "block"
 
     created = 0
-    while True:
-        asset = ask_text("\nNom de l'asset (fichier, sans .png ; vide pour terminer) : ",
-                         allow_empty=True)
-        if not asset:
-            break
-        has_pane = ask_yes_no(f"  « {asset} » a-t-il une pane (image {asset}_edge.png) ?")
 
-        png = tex_dir / f"{asset}.png"
+    def create_images(name, has_pane):
+        """Creates <name>.png (and <name>_edge.png) unless they already exist."""
+        nonlocal created
+        png = tex_dir / f"{name}.png"
         if png.exists():
             print(f"      déjà présent : {png.relative_to(root).as_posix()}")
         else:
             w.write_bytes(png, transparent_png(80, 16))          # pieced layout: 5 tiles
             created += 1
         if has_pane:
-            edge = tex_dir / f"{asset}_edge.png"
+            edge = tex_dir / f"{name}_edge.png"
             if edge.exists():
                 print(f"      déjà présent : {edge.relative_to(root).as_posix()}")
             else:
                 w.write_bytes(edge, transparent_png(16, 16))
                 created += 1
+
+    while True:
+        asset = ask_text("\nNom de l'asset (fichier, sans .png ; vide pour terminer) : ",
+                         allow_empty=True)
+        if not asset:
+            break
+        has_pane = ask_yes_no(f"  « {asset} » a-t-il une pane (image {asset}_edge.png) ?")
+        with_colors = ask_yes_no(f"  Générer les 16 couleurs ({MC_COLORS[11]}_{asset}, "
+                                 f"{MC_COLORS[0]}_{asset}, ...) à la place de « {asset} » ?",
+                                 default=False)
+
+        # with colors, only the colored variants are created (<color>_<asset>)
+        names = [f"{color}_{asset}" for color in MC_COLORS] if with_colors else [asset]
+        for name in names:
+            create_images(name, has_pane)
 
     if created == 0 and not tex_dir.exists():
         tex_dir.mkdir(parents=True, exist_ok=True) if not w.dry_run else None
@@ -621,6 +647,7 @@ def main():
         build_pieced(w, root, args)
         return
     stats = {"traitées": 0, "ignorées": 0, "panes": 0}
+    remembered = None   # render_type chosen with an uppercase T / C, applied to the next images
 
     for tex_dir in sorted(assets.glob("*/textures/block")):
         ns_dir = tex_dir.parent.parent
@@ -667,7 +694,12 @@ def main():
                 except (json.JSONDecodeError, OSError):
                     pass
             if render_type is None:
-                render_type = ask_render_type(f"{ns}:{rel_noext}", has_edge)
+                if remembered:
+                    render_type = remembered
+                else:
+                    render_type, remember = ask_render_type(f"{ns}:{rel_noext}", has_edge)
+                    if remember:
+                        remembered = render_type
                 if render_type == "quit":
                     print("\nArrêt demandé.")
                     return _summary(stats)
