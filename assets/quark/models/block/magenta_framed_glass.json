@@ -1,0 +1,10 @@
+{
+  "type": "fusion:connecting",
+  "parent": "minecraft:block/cube_all",
+  "render_type": "minecraft:translucent",
+  "loader": "fusion:model",
+  "textures": {
+    "all": "quark:block/magenta_framed_glass"
+  }
+}
+
